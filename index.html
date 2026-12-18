@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的信用卡小幫手</title>
+<style>
+  :root{--bg:#f4f6fb;--card:#fff;--ink:#1c2434;--muted:#6b7686;--line:#e3e8f2;--accent:#2563eb;--accent2:#0ea5a4;--warn:#d97706;--danger:#dc2626;--ok:#059669;--radius:16px}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:linear-gradient(135deg,#1e3a8a,#2563eb 55%,#0ea5a4);color:#fff;padding:28px 20px 22px}
+  header h1{margin:0 0 6px;font-size:26px}
+  header p{margin:0;opacity:.88;font-size:14px}
+  main{max-width:980px;margin:0 auto;padding:18px 16px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px}
+  h2{margin:0 0 12px;font-size:18px}
+  .muted{color:var(--muted);font-size:13px}
+  .banner{border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:15px}
+  .banner.warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}
+  .banner.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .cc{border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;background:linear-gradient(160deg,#fff,#f8faff);transition:.15s}
+  .cc:hover{border-color:var(--accent);transform:translateY(-1px)}
+  .cc .bank{color:var(--muted);font-size:13px}
+  .cc .name{font-size:18px;font-weight:700;margin:2px 0 8px}
+  .tag{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:2px 9px;font-size:12px;margin:0 4px 4px 0}
+  .tag.auto{background:#ecfdf5;color:#065f46}
+  .due{font-size:14px;margin-top:6px}
+  .due.soon{color:var(--warn);font-weight:700}
+  .due.today{color:var(--danger);font-weight:700}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  select,input[type=text],input[type=number]{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:15px;background:#fff}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.row{grid-template-columns:1fr}}
+  button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:11px 18px;font-size:15px;cursor:pointer}
+  button.secondary{background:#eef2ff;color:#1e40af}
+  button.danger{background:#fef2f2;color:var(--danger)}
+  button:active{opacity:.85}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .rank{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+  .rank.first{border-color:var(--accent2);background:#f0fdfa}
+  .rank .rate{font-size:20px;font-weight:800;color:var(--accent)}
+  .rank.first .rate{color:var(--ok)}
+  #detail{display:none}
+  #detail ul{margin:6px 0;padding-left:20px}
+  #detail li{margin:4px 0}
+  .kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:15px;margin:10px 0}
+  .kv dt{color:var(--muted)} .kv dd{margin:0}
+  a{color:var(--accent)}
+  .check{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;color:var(--ink)}
+  .check input{width:18px;height:18px}
+  footer{max-width:980px;margin:0 auto;padding:0 16px 40px;color:var(--muted);font-size:13px;line-height:1.7}
+</style>
+</head>
+<body>
+<header>
+  <h1>💳 我的信用卡小幫手</h1>
+  <p>刷哪張最划算、繳款日快到了沒，一頁看完。資料只存在這台裝置的瀏覽器裡。</p>
+</header>
+<main>
+  <div id="banners"></div>
+
+  <section>
+    <h2>🎯 這筆消費刷哪張？</h2>
+    <div class="row">
+      <div>
+        <label for="scenario">消費情境</label>
+        <select id="scenario"></select>
+      </div>
+      <div>
+        <label for="amount">金額（NT$，選填，用來估回饋）</label>
+        <input type="number" id="amount" min="0" placeholder="例如 5000">
+      </div>
+    </div>
+    <div id="ranking" style="margin-top:14px"></div>
+    <p class="muted">回饋率為 2026 年 12 月整理值，多數加碼到 2026-12-31，有上限與條件，刷之前請在銀行 App 確認。</p>
+  </section>
+
+  <section>
+    <h2>🪪 我的卡片</h2>
+    <div class="grid" id="cards"></div>
+    <p class="muted" id="emptyHint" style="display:none">還沒有卡片，從下方新增第一張吧。</p>
+  </section>
+
+  <section id="detail"></section>
+
+  <section>
+    <h2>➕ 新增信用卡</h2>
+    <div class="row">
+      <div>
+        <label for="bankSel">銀行</label>
+        <select id="bankSel"></select>
+      </div>
+      <div>
+        <label for="cardSel">信用卡（下拉選單）</label>
+        <select id="cardSel"></select>
+      </div>
+    </div>
+    <div id="customNameWrap" style="display:none">
+      <label for="customName">自訂卡名</label>
+      <input type="text" id="customName" placeholder="輸入卡片名稱">
+    </div>
+    <div class="row">
+      <div>
+        <label for="payDay">每月繳款截止日（幾號）</label>
+        <input type="number" id="payDay" min="1" max="31" placeholder="例如 5">
+      </div>
+      <div>
+        <label for="remindDays">提前幾天提醒</label>
+        <select id="remindDays">
+          <option value="1">1 天前</option>
+          <option value="3" selected>3 天前</option>
+          <option value="5">5 天前</option>
+          <option value="7">7 天前</option>
+        </select>
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="autopay"> 已設定自動扣繳</label>
+    <div class="btns"><button id="addBtn">新增卡片</button></div>
+  </section>
+
+  <section>
+    <h2>🔔 繳款提醒</h2>
+    <p class="muted">網頁開啟時會檢查繳款日，接近期限會在上方顯示提醒。開啟瀏覽器通知後，開啟網頁時也會跳系統通知；網頁關閉時無法推播，建議同時匯出行事曆提醒，或搭配手機行事曆。</p>
+    <div class="btns">
+      <button class="secondary" id="notifyBtn">開啟瀏覽器通知</button>
+      <button class="secondary" id="icsBtn">匯出繳款行事曆 (.ics)</button>
+      <button class="secondary" id="exportBtn">匯出備份 (JSON)</button>
+      <button class="secondary" id="importBtn">匯入備份</button>
+      <input type="file" id="importFile" accept="application/json" style="display:none">
+    </div>
+    <p class="muted" id="notifyState"></p>
+  </section>
+</main>
+<footer>
+  優惠資料為人工整理（2026-12 更新），非即時查詢銀行系統；活動期限、上限與登錄條件以各銀行公告為準。
+  本頁不收集卡號，請勿輸入完整卡號、安全碼或密碼。
+</footer>
+
+<script>
+"use strict";
+/* ---------- 卡片目錄：銀行 -> 卡片（含整理好的優惠） ---------- */
+const SCENARIOS = ["一般消費","Apple Pay","LINE Pay","海外消費","機票/旅遊平台","Costco","悠遊卡加值","藥妝/運動","保險"];
+const CATALOG = {
+  "國泰世華銀行": [
+    {name:"CUBE 卡", best:["機票/旅遊平台當天切「趣旅行」3%（指定航空、Trip.com、Agoda、易遊網等）","指定通路切對方案 2–3.3% 小樹點"],
+     channels:"每日切換權益方案（趣旅行/樂饗購/玩數位/集精選），沒切只有 0.3%",
+     cap:"指定消費大致無上限", cond:"刷之前當天先在 CUBE App 切方案", expiry:"2026-12-31",
+     scores:{"一般消費":[0.3,"沒切方案僅 0.3%"],"機票/旅遊平台":[3,"切趣旅行 3%"]}}
+  ],
+  "台北富邦銀行": [
+    {name:"Costco 聯名卡", best:["Costco 店內 2%、線上 3% 好多金無上限","登錄後國外實體最高 5%（上限 600/月）"],
+     channels:"Costco、自助加油 3%、指定航空/旅行社/免稅登錄後 3%",
+     cap:"海外加碼上限 600 好多金/月，每月 1 日登錄限量", cond:"海外加碼需登錄；好多金折抵會費或店內消費（限 1–2 月）", expiry:"店內/線上至 2027-12-31；海外加碼至 2026-12-31",
+     scores:{"一般消費":[1,"店外 1%"],"Costco":[3,"線上 3%／店內 2%"],"海外消費":[5,"登錄後最高 5%，上限 600/月"],"機票/旅遊平台":[3,"指定航空/旅行社登錄後 3%"]}},
+    {name:"J 卡"}
+  ],
+  "兆豐銀行": [
+    {name:"Mega One 一卡通聯名卡", best:["海外 2.88% 無上限，登錄後最高 4%","國內一般 1%、保費 1% 無上限或 12 期 0 利率"],
+     channels:"海外、國內指定通路登錄加 1% 最高 2%、保險",
+     cap:"海外加碼有上限（約月刷 2 萬內吃滿）", cond:"需電子帳單＋自動扣繳＋逐月登錄「優惠自由選」", expiry:"2026-12-31",
+     scores:{"一般消費":[1,"國內 1%"],"海外消費":[2.88,"2.88% 無上限，登錄最高 4%"],"保險":[1,"1% 無上限或 12 期 0 利率"]}}
+  ],
+  "永豐銀行": [
+    {name:"DAWAY 御璽卡", best:["LINE Pay 國內 2%、國外 4%（DAWAY GO）","國外基礎 2.5% LINE POINTS 無上限"],
+     channels:"LINE Pay 綁定消費",
+     cap:"DAWAY GO 加碼上限 300 點/帳單週期", cond:"需升等 DAWAY GO（自動扣繳＋電子帳單＋投資屬性問券）並綁台灣 LINE Pay", expiry:"加碼至 2026-12-31",
+     scores:{"一般消費":[0.5,"國內 0.5%"],"LINE Pay":[2,"DAWAY GO 2%，有上限"],"海外消費":[2.5,"基礎 2.5% 無上限，GO 綁 LINE Pay 4% 有上限"]}},
+    {name:"現金回饋 Green 悠遊鈦商卡", best:["悠遊卡自動加值/悠遊付最高 5%","國內 1%、國外 2% 現金回饋無上限"],
+     channels:"悠遊付、悠遊卡自動加值、綠色通路",
+     cap:"4% 加碼上限 300 元/期（約刷 7,500）", cond:"需電子帳單＋自動扣繳；自動加值加碼可能限新戶", expiry:"2026-12-31",
+     scores:{"一般消費":[1,"國內 1%"],"海外消費":[2,"國外 2%"],"悠遊卡加值":[5,"最高 5%，上限 300/期"]}},
+    {name:"SPORT 悠遊鈦商卡", best:["運動達標後 Apple Pay 等指定支付最高 5%","健身房、藥妝、Steam/App Store 指定通路最高 5%"],
+     channels:"Apple/Google/Samsung/Garmin Pay、運動健身、醫藥保健、電競娛樂",
+     cap:"前 5,000 元 5%、5,000–10,000 元 4%，每月最多約 450 豐點", cond:"電子帳單＋永豐帳戶自扣＋DACARD 同步，月達 10,000 大卡或 Apple Watch 畫圈 10 次；全聯/超商 0%", expiry:"2026-12-31",
+     scores:{"一般消費":[2,"達標後 2%（上限 50 點/月），未達標 1%"],"Apple Pay":[5,"達標後最高 5%，月刷 1 萬內"],"藥妝/運動":[5,"達標後最高 5%，月刷 1 萬內"]}}
+  ],
+  "台新銀行": [{name:"Richart 卡"},{name:"@GoGo 卡"},{name:"街口卡"}],
+  "玉山銀行": [{name:"U Bear 卡"},{name:"Unicard"},{name:"Pi 拍錢包信用卡"}],
+  "中國信託銀行": [{name:"uniopen 聯名卡"}],
+  "聯邦銀行": [{name:"吉鶴卡"}],
+  "臺灣銀行": [],
+  "第一銀行": [], "華南銀行": [], "彰化銀行": [], "上海商業儲蓄銀行": [],
+  "星展銀行": [], "滙豐銀行": [], "渣打銀行": [], "花旗銀行": [],
+  "其他銀行": []
+};
+const CUSTOM = "__custom__";
+
+/* ---------- 狀態（localStorage） ---------- */
+const KEY = "cc-helper-v1";
+function seedCards(){
+  return [
+    {id:uid(), bank:"國泰世華銀行", name:"CUBE 卡", payDay:5, remindDays:3, autopay:false},
+    {id:uid(), bank:"台北富邦銀行", name:"Costco 聯名卡", payDay:4, remindDays:3, autopay:true},
+    {id:uid(), bank:"兆豐銀行", name:"Mega One 一卡通聯名卡", payDay:30, remindDays:3, autopay:false},
+    {id:uid(), bank:"永豐銀行", name:"DAWAY 御璽卡", payDay:8, remindDays:3, autopay:true},
+    {id:uid(), bank:"永豐銀行", name:"現金回饋 Green 悠遊鈦商卡", payDay:8, remindDays:3, autopay:true},
+    {id:uid(), bank:"永豐銀行", name:"SPORT 悠遊鈦商卡", payDay:8, remindDays:3, autopay:true}
+  ];
+}
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw) return JSON.parse(raw);
+  }catch(e){}
+  const s = {cards: seedCards(), lastNotified:{}};
+  save(s); return s;
+}
+function save(s){ localStorage.setItem(KEY, JSON.stringify(s)); }
+let state = load();
+
+/* ---------- 工具 ---------- */
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s??"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function catalogCard(bank,name){ return (CATALOG[bank]||[]).find(c=>c.name===name) || null; }
+function nextDue(payDay, from=new Date()){
+  const y=from.getFullYear(), m=from.getMonth();
+  const clamp=(yy,mm)=>Math.min(payDay, new Date(yy,mm+1,0).getDate());
+  let due=new Date(y,m,clamp(y,m));
+  const today=new Date(y,m,from.getDate());
+  if(due<today) due=new Date(y,m+1,clamp(y,m+1));
+  const days=Math.round((due-today)/86400000);
+  return {date:due, days};
+}
+function fmtDate(d){ return `${d.getMonth()+1}/${d.getDate()}`; }
+
+/* ---------- 提醒橫幅 + 通知 ---------- */
+function renderBanners(){
+  const box=$("banners"); box.innerHTML="";
+  const soon=state.cards.map(c=>({c,...nextDue(c.payDay)})).filter(x=>x.days<=x.c.remindDays)
+    .sort((a,b)=>a.days-b.days);
+  if(!soon.length){
+    box.innerHTML=`<div class="banner ok">✅ 近期沒有快到期的卡費。下一筆：${nextSummary()}</div>`;
+  }else{
+    soon.forEach(({c,date,days})=>{
+      const when = days===0 ? "就是今天" : days===1 ? "明天" : `${days} 天後`;
+      box.innerHTML+=`<div class="banner warn">⏰ <b>${esc(c.bank)} ${esc(c.name)}</b> 繳款截止日 ${fmtDate(date)}（${when}）${c.autopay?"，已設定自動扣繳，記得確認扣款帳戶餘額":"，記得繳款"}。</div>`;
+      maybeNotify(c,date,days);
+    });
+  }
+}
+function nextSummary(){
+  if(!state.cards.length) return "尚無卡片";
+  const n=state.cards.map(c=>({c,...nextDue(c.payDay)})).sort((a,b)=>a.days-b.days)[0];
+  return `${esc(n.c.bank)} ${esc(n.c.name)} ${fmtDate(n.date)}（${n.days} 天後）`;
+}
+function maybeNotify(c,date,days){
+  if(!("Notification" in window) || Notification.permission!=="granted") return;
+  const todayKey=new Date().toISOString().slice(0,10);
+  const k=c.id+"_"+date.toISOString().slice(0,10);
+  if(state.lastNotified[k]===todayKey) return;
+  state.lastNotified[k]=todayKey; save(state);
+  new Notification("信用卡繳款提醒",{body:`${c.bank} ${c.name} 繳款截止日 ${fmtDate(date)}（${days===0?"今天":days+" 天後"}）${c.autopay?"，請確認自動扣繳帳戶餘額":"，記得繳款"}`});
+}
+
+/* ---------- 情境推薦 ---------- */
+function renderRanking(){
+  const sc=$("scenario").value;
+  const amt=parseFloat($("amount").value)||0;
+  const rows=state.cards.map(c=>{
+    const info=catalogCard(c.bank,c.name);
+    const s=info&&info.scores?info.scores[sc]:null;
+    return {c, rate:s?s[0]:null, note:s?s[1]:"此情境無整理資料"};
+  }).sort((a,b)=>(b.rate??-1)-(a.rate??-1));
+  $("ranking").innerHTML = rows.length ? rows.map((r,i)=>`
+    <div class="rank ${i===0&&r.rate!==null?"first":""}">
+      <div><b>${esc(r.c.bank)} ${esc(r.c.name)}</b>${i===0&&r.rate!==null?" 🏆":""}<div class="muted">${esc(r.note)}</div></div>
+      <div style="text-align:right"><div class="rate">${r.rate!==null?r.rate+"%":"—"}</div>
+      ${amt&&r.rate!==null?`<div class="muted">約回饋 NT$${Math.round(amt*r.rate/100).toLocaleString()}</div>`:""}</div>
+    </div>`).join("")
+    : `<p class="muted">先新增卡片，這裡會依情境幫你排序。</p>`;
+}
+
+/* ---------- 卡片列表與詳情 ---------- */
+let selectedId=null;
+function renderCards(){
+  const box=$("cards");
+  $("emptyHint").style.display=state.cards.length?"none":"block";
+  box.innerHTML=state.cards.map(c=>{
+    const {date,days}=nextDue(c.payDay);
+    const info=catalogCard(c.bank,c.name);
+    const tags=(info&&info.best?info.best.slice(0,1):[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("");
+    return `<div class="cc" data-id="${c.id}">
+      <div class="bank">${esc(c.bank)}</div>
+      <div class="name">${esc(c.name)}</div>
+      ${tags}${c.autopay?'<span class="tag auto">自動扣繳</span>':""}
+      <div class="due ${days===0?"today":days<=c.remindDays?"soon":""}">繳款截止 ${fmtDate(date)}（${days===0?"今天":days+" 天後"}）</div>
+    </div>`;
+  }).join("");
+  box.querySelectorAll(".cc").forEach(el=>el.addEventListener("click",()=>showDetail(el.dataset.id)));
+}
+function showDetail(id){
+  selectedId=id;
+  const c=state.cards.find(x=>x.id===id); if(!c) return;
+  const info=catalogCard(c.bank,c.name);
+  const {date,days}=nextDue(c.payDay);
+  const searchUrl="https://www.google.com/search?q="+encodeURIComponent(`${c.bank} ${c.name} 回饋 優惠 2026`);
+  const benefitHtml = info&&info.best ? `
+    <h3>最佳用法</h3><ul>${info.best.map(b=>`<li>${esc(b)}</li>`).join("")}</ul>
+    <dl class="kv">
+      <dt>適用通路</dt><dd>${esc(info.channels||"—")}</dd>
+      <dt>回饋上限</dt><dd>${esc(info.cap||"—")}</dd>
+      <dt>條件</dt><dd>${esc(info.cond||"—")}</dd>
+      <dt>活動期限</dt><dd>${esc(info.expiry||"—")}</dd>
+    </dl>`
+    : `<p class="muted">這張卡的優惠尚未整理進目錄，可先查詢最新權益：<a href="${searchUrl}" target="_blank" rel="noopener">${esc(c.bank)} ${esc(c.name)} 回饋查詢</a></p>`;
+  $("detail").style.display="block";
+  $("detail").innerHTML=`
+    <h2>${esc(c.bank)} ${esc(c.name)}</h2>
+    <p class="muted">每月 ${c.payDay} 號繳款截止，下一次 ${fmtDate(date)}（${days===0?"今天":days+" 天後"}），提前 ${c.remindDays} 天提醒${c.autopay?"，已設定自動扣繳":""}。</p>
+    ${benefitHtml}
+    <div class="row">
+      <div><label>修改繳款截止日（幾號）</label><input type="number" id="editPayDay" min="1" max="31" value="${c.payDay}"></div>
+      <div><label>提前提醒天數</label>
+        <select id="editRemind">${[1,3,5,7].map(d=>`<option value="${d}" ${d===c.remindDays?"selected":""}>${d} 天前</option>`).join("")}</select></div>
+    </div>
+    <label class="check"><input type="checkbox" id="editAutopay" ${c.autopay?"checked":""}> 已設定自動扣繳</label>
+    <div class="btns">
+      <button id="saveEdit">儲存修改</button>
+      <button class="danger" id="deleteCard">刪除這張卡</button>
+      <button class="secondary" id="closeDetail">關閉</button>
+    </div>`;
+  $("detail").scrollIntoView({behavior:"smooth",block:"nearest"});
+  $("saveEdit").onclick=()=>{
+    const pd=Math.min(31,Math.max(1,parseInt($("editPayDay").value)||c.payDay));
+    c.payDay=pd; c.remindDays=parseInt($("editRemind").value); c.autopay=$("editAutopay").checked;
+    save(state); refresh(); showDetail(id);
+  };
+  $("deleteCard").onclick=()=>{
+    if(!confirm(`確定刪除 ${c.bank} ${c.name}？`)) return;
+    state.cards=state.cards.filter(x=>x.id!==id); save(state);
+    $("detail").style.display="none"; refresh();
+  };
+  $("closeDetail").onclick=()=>{$("detail").style.display="none";};
+}
+
+/* ---------- 新增卡片（下拉選單） ---------- */
+function fillBanks(){
+  $("bankSel").innerHTML=Object.keys(CATALOG).map(b=>`<option>${esc(b)}</option>`).join("");
+  fillCards();
+}
+function fillCards(){
+  const bank=$("bankSel").value;
+  const cards=CATALOG[bank]||[];
+  $("cardSel").innerHTML=cards.map(c=>`<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")
+    +`<option value="${CUSTOM}">✏️ 自訂卡名…</option>`;
+  toggleCustom();
+}
+function toggleCustom(){
+  $("customNameWrap").style.display=$("cardSel").value===CUSTOM?"block":"none";
+}
+$("bankSel").addEventListener("change",fillCards);
+$("cardSel").addEventListener("change",toggleCustom);
+$("addBtn").addEventListener("click",()=>{
+  const bank=$("bankSel").value;
+  const name=$("cardSel").value===CUSTOM?$("customName").value.trim():$("cardSel").value;
+  const payDay=parseInt($("payDay").value);
+  if(!name){ alert("請選擇或輸入卡名"); return; }
+  if(!payDay||payDay<1||payDay>31){ alert("請輸入每月繳款截止日（1–31）"); return; }
+  if(state.cards.some(c=>c.bank===bank&&c.name===name)){ alert("這張卡已經在清單裡了"); return; }
+  state.cards.push({id:uid(),bank,name,payDay,remindDays:parseInt($("remindDays").value),autopay:$("autopay").checked});
+  save(state); refresh();
+  $("customName").value=""; $("payDay").value="";
+  alert(`已新增 ${bank} ${name}`);
+});
+
+/* ---------- 通知 / ICS / 備份 ---------- */
+function renderNotifyState(){
+  $("notifyState").textContent = !("Notification" in window) ? "此瀏覽器不支援通知。"
+    : Notification.permission==="granted" ? "瀏覽器通知已開啟，開啟網頁時會檢查並提醒。"
+    : Notification.permission==="denied" ? "瀏覽器通知已被封鎖，請到瀏覽器網站設定開啟。"
+    : "尚未開啟瀏覽器通知。";
+}
+$("notifyBtn").addEventListener("click",async()=>{
+  if(!("Notification" in window)){ alert("此瀏覽器不支援通知"); return; }
+  await Notification.requestPermission();
+  renderNotifyState(); renderBanners();
+});
+$("icsBtn").addEventListener("click",()=>{
+  if(!state.cards.length){ alert("還沒有卡片"); return; }
+  const pad=n=>String(n).padStart(2,"0");
+  const now=new Date();
+  const stamp=`${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}T${pad(now.getHours())}${pad(now.getMinutes())}00`;
+  const events=state.cards.map(c=>{
+    const {date}=nextDue(c.payDay);
+    const d=`${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}`;
+    return ["BEGIN:VEVENT",`UID:${c.id}@cc-helper`,`DTSTAMP:${stamp}`,`DTSTART;VALUE=DATE:${d}`,
+      `RRULE:FREQ=MONTHLY;BYMONTHDAY=${c.payDay}`,
+      `SUMMARY:信用卡繳款截止：${c.bank} ${c.name}`,
+      `DESCRIPTION:${c.autopay?"已設定自動扣繳，請確認扣款帳戶餘額":"記得繳卡費"}`,
+      "BEGIN:VALARM","ACTION:DISPLAY",`TRIGGER:-P${c.remindDays}D`,
+      `DESCRIPTION:${c.bank} ${c.name} 繳款截止日快到了`,"END:VALARM","END:VEVENT"].join("\r\n");
+  }).join("\r\n");
+  download(new Blob([`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//cc-helper//TW\r\n${events}\r\nEND:VCALENDAR`],{type:"text/calendar"}),"信用卡繳款提醒.ics");
+});
+$("exportBtn").addEventListener("click",()=>{
+  download(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}),"信用卡小幫手備份.json");
+});
+$("importBtn").addEventListener("click",()=>$("importFile").click());
+$("importFile").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f) return;
+  f.text().then(t=>{
+    const data=JSON.parse(t);
+    if(!data||!Array.isArray(data.cards)) throw new Error("格式不正確");
+    state={cards:data.cards,lastNotified:data.lastNotified||{}};
+    save(state); refresh(); alert("匯入完成");
+  }).catch(()=>alert("匯入失敗，檔案格式不正確"));
+});
+function download(blob,name){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* ---------- 初始化 ---------- */
+$("scenario").innerHTML=SCENARIOS.map(s=>`<option>${esc(s)}</option>`).join("");
+$("scenario").addEventListener("change",renderRanking);
+$("amount").addEventListener("input",renderRanking);
+function refresh(){ renderBanners(); renderCards(); renderRanking(); renderNotifyState(); }
+fillBanks();
+refresh();
+</script>
+</body>
+</html>
