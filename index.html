@@ -160,6 +160,9 @@
   本頁不收集卡號，請勿輸入完整卡號、安全碼或密碼。
 </footer>
 
+<div id="modalOverlay"><div id="modalBox"><p id="modalText"></p>
+<div class="btns"><button class="secondary" id="modalCancel">取消</button><button id="modalOk">確定</button></div>
+</div></div>
 <script>
 "use strict";
 /* ---------- 卡片目錄：銀行 -> 卡片（含整理好的優惠） ---------- */
@@ -447,6 +450,26 @@ function download(blob,name){
 const SUPABASE_URL = "https://kiaifddcqurwzulkibdl.supabase.co";
 const SUPABASE_KEY = "sb_publishable_c-UkIYf7w7JwK6FXpDz-ag_EkyTym7_";
 let pushTimer=null;
+function showConfirm(msg, okText="確定"){
+  return new Promise(resolve=>{
+    $("modalText").textContent=msg;
+    $("modalOk").textContent=okText;
+    $("modalCancel").style.display="inline-block";
+    $("modalOverlay").style.display="flex";
+    const done=v=>{ $("modalOverlay").style.display="none"; resolve(v); };
+    $("modalOk").onclick=()=>done(true);
+    $("modalCancel").onclick=()=>done(false);
+  });
+}
+function showMessage(msg){
+  return new Promise(resolve=>{
+    $("modalText").textContent=msg;
+    $("modalOk").textContent="確定";
+    $("modalCancel").style.display="none";
+    $("modalOverlay").style.display="flex";
+    $("modalOk").onclick=()=>{ $("modalOverlay").style.display="none"; resolve(); };
+  });
+}
 function syncHeaders(){
   return {apikey:SUPABASE_KEY, Authorization:`Bearer ${SUPABASE_KEY}`, "Content-Type":"application/json"};
 }
@@ -507,37 +530,37 @@ $("createSyncBtn").addEventListener("click",async()=>{
   state.updatedAt=Date.now();
   save(state,{touch:false});
   renderSync();
-  try{ await pushSync(); alert("同步已開啟。請到其他裝置輸入代碼 "+state.syncCode+"，或複製同步連結開啟。"); }
+  try{ await pushSync(); await showMessage("同步已開啟。請到其他裝置輸入代碼 "+state.syncCode+"，或複製同步連結開啟。"); }
   catch(e){ setSyncStatus("上傳失敗，請檢查網路後按「立即同步」再試。"); }
 });
 $("joinSyncBtn").addEventListener("click",async()=>{
   const code=$("joinCode").value.trim().toUpperCase();
-  if(code.length<12){ alert("同步代碼至少 12 碼，請確認輸入正確"); return; }
+  if(code.length<12){ await showMessage("同步代碼至少 12 碼，請確認輸入正確"); return; }
   await joinSync(code);
 });
 async function joinSync(code){
   try{
     const rows=await rpc("get_card_profile",{p_code:code});
     if(rows&&rows.length){
-      if(!confirm("找到雲端資料，加入後會以雲端卡片清單取代這台裝置目前的清單，確定嗎？")) return;
+      if(!await showConfirm("找到雲端資料，加入後會以雲端卡片清單取代這台裝置目前的清單，確定嗎？","加入同步")) return;
       state.syncCode=code;
       state.cards=rows[0].data.cards||[];
       state.updatedAt=new Date(rows[0].updated_at).getTime();
       save(state,{touch:false});
     }else{
-      if(!confirm("雲端還沒有這組代碼的資料，要把這台裝置的卡片清單上傳到這組代碼嗎？")) return;
+      if(!await showConfirm("雲端還沒有這組代碼的資料，要把這台裝置的卡片清單上傳到這組代碼嗎？","上傳並加入")) return;
       state.syncCode=code;
       state.updatedAt=Date.now();
       save(state,{touch:false});
       await pushSync();
     }
     renderSync(); refresh();
-    alert("已加入同步，之後修改會自動同步到其他裝置。");
-  }catch(e){ alert("加入同步失敗，請檢查代碼與網路後再試。"); }
+    await showMessage("已加入同步，之後修改會自動同步到其他裝置。");
+  }catch(e){ setSyncStatus("加入同步失敗："+e.message+"，請檢查代碼與網路後再試。"); await showMessage("加入同步失敗，請檢查代碼與網路後再試。"); }
 }
 $("copySyncLinkBtn").addEventListener("click",async()=>{
   const url=location.origin+location.pathname+"?sync="+state.syncCode;
-  try{ await navigator.clipboard.writeText(url); alert("同步連結已複製，在其他裝置開啟即可加入。請勿公開分享此連結。"); }
+  try{ await navigator.clipboard.writeText(url); await showMessage("同步連結已複製，在其他裝置開啟即可加入。請勿公開分享此連結。"); }
   catch(e){ prompt("複製這個同步連結：",url); }
 });
 $("syncNowBtn").addEventListener("click",async()=>{
@@ -547,8 +570,8 @@ $("syncNowBtn").addEventListener("click",async()=>{
     refresh();
   }catch(e){ setSyncStatus("同步失敗，請檢查網路後再試。"); }
 });
-$("stopSyncBtn").addEventListener("click",()=>{
-  if(!confirm("停止同步只會清除這台裝置的同步代碼，雲端資料不會刪除。確定嗎？")) return;
+$("stopSyncBtn").addEventListener("click",async()=>{
+  if(!await showConfirm("停止同步只會清除這台裝置的同步代碼，雲端資料不會刪除。確定嗎？","停止同步")) return;
   state.syncCode=""; save(state,{touch:false}); renderSync();
 });
 setInterval(()=>{ if(!document.hidden) pullSync(true).catch(()=>{}); },15000);
