@@ -686,6 +686,34 @@ $("stopSyncBtn").addEventListener("click",async()=>{
 setInterval(()=>{ if(!document.hidden) pullSync(true).catch(()=>{}); },15000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) pullSync(true).catch(()=>{}); });
 
+/* ---------- 優惠目錄：優先讀 Supabase card_benefits，失敗用內建備援 ---------- */
+function applyBenefits(rows){
+  if(!Array.isArray(rows)) return;
+  rows.forEach(r=>{
+    if(!r.bank||!r.name||!r.data) return;
+    if(!CATALOG[r.bank]) CATALOG[r.bank]=[];
+    const i=CATALOG[r.bank].findIndex(c=>c.name===r.name);
+    if(i>=0) CATALOG[r.bank][i]=r.data; else CATALOG[r.bank].push(r.data);
+  });
+}
+async function loadBenefits(){
+  try{
+    const cached=localStorage.getItem("cc-benefits-cache");
+    if(cached) applyBenefits(JSON.parse(cached));
+  }catch(e){}
+  try{
+    const res=await fetch(`${SUPABASE_URL}/rest/v1/card_benefits?select=bank,name,data`,{headers:syncHeaders()});
+    if(!res.ok) return;
+    const rows=await res.json();
+    applyBenefits(rows);
+    localStorage.setItem("cc-benefits-cache",JSON.stringify(rows));
+    const bank=$("bankSel").value;
+    fillBanks();
+    if([...$("bankSel").options].some(o=>o.value===bank)){ $("bankSel").value=bank; fillCards(); }
+    refresh();
+  }catch(e){/* 離線或讀取失敗時用內建目錄 */}
+}
+
 /* ---------- 初始化 ---------- */
 $("scenario").innerHTML=SCENARIOS.map(s=>`<option>${esc(s)}</option>`).join("");
 $("scenario").addEventListener("change",renderRanking);
@@ -693,6 +721,7 @@ $("amount").addEventListener("input",renderRanking);
 function refresh(){ renderBanners(); renderCards(); renderRanking(); renderNotifyState(); renderSync(); }
 fillBanks();
 refresh();
+loadBenefits();
 (function initSync(){
   const code=new URLSearchParams(location.search).get("sync");
   if(code && code.toUpperCase()!==state.syncCode){
