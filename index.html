@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>💳 我的信用卡小幫手</h1>
-  <p>刷哪張最划算、繳款日快到了沒，一頁看完。資料只存在這台裝置的瀏覽器裡。</p>
+  <p>刷哪張最划算、繳款日快到了沒，一頁看完。可開啟多裝置同步，手機和平板共用同一份卡片清單。</p>
 </header>
 <main>
   <div id="banners"></div>
@@ -117,6 +117,29 @@
     </div>
     <label class="check"><input type="checkbox" id="autopay"> 已設定自動扣繳</label>
     <div class="btns"><button id="addBtn">新增卡片</button></div>
+  </section>
+
+  <section>
+    <h2>🔄 多裝置同步</h2>
+    <p class="muted" id="syncStatus">目前為本機模式，資料只存在這台裝置。</p>
+    <div id="syncOff">
+      <p class="muted">在第一台裝置產生同步代碼並上傳，再到其他手機/平板輸入同一組代碼（或開啟同步連結）即可共用。同步代碼等同密碼，請勿公開分享。</p>
+      <div class="btns"><button id="createSyncBtn">產生同步代碼並上傳</button></div>
+      <label for="joinCode">或輸入其他裝置的同步代碼</label>
+      <div class="row">
+        <input type="text" id="joinCode" placeholder="16 碼同步代碼" autocomplete="off">
+        <button class="secondary" id="joinSyncBtn">加入同步</button>
+      </div>
+    </div>
+    <div id="syncOn" style="display:none">
+      <p>同步代碼：<b id="syncCodeText"></b></p>
+      <div class="btns">
+        <button class="secondary" id="copySyncLinkBtn">複製同步連結</button>
+        <button class="secondary" id="syncNowBtn">立即同步</button>
+        <button class="danger" id="stopSyncBtn">停止同步（只清除本機代碼）</button>
+      </div>
+      <p class="muted">在其他裝置開啟同步連結或輸入代碼即可加入。修改後會自動上傳，其他裝置開啟網頁時會自動下載最新資料。</p>
+    </div>
   </section>
 
   <section>
@@ -204,10 +227,16 @@ function load(){
     const raw = localStorage.getItem(KEY);
     if(raw) return JSON.parse(raw);
   }catch(e){}
-  const s = {cards: seedCards(), lastNotified:{}};
-  save(s); return s;
+  const s = {cards: seedCards(), lastNotified:{}, syncCode:"", updatedAt:Date.now()};
+  localStorage.setItem(KEY, JSON.stringify(s)); return s;
 }
-function save(s){ localStorage.setItem(KEY, JSON.stringify(s)); }
+function save(s, opts={}){
+  if(opts.touch !== false){
+    s.updatedAt = Date.now();
+    schedulePush();
+  }
+  localStorage.setItem(KEY, JSON.stringify(s));
+}
 let state = load();
 
 /* ---------- 工具 ---------- */
@@ -250,7 +279,7 @@ function maybeNotify(c,date,days){
   const todayKey=new Date().toISOString().slice(0,10);
   const k=c.id+"_"+date.toISOString().slice(0,10);
   if(state.lastNotified[k]===todayKey) return;
-  state.lastNotified[k]=todayKey; save(state);
+  state.lastNotified[k]=todayKey; save(state,{touch:false});
   new Notification("信用卡繳款提醒",{body:`${c.bank} ${c.name} 繳款截止日 ${fmtDate(date)}（${days===0?"今天":days+" 天後"}）${c.autopay?"，請確認自動扣繳帳戶餘額":"，記得繳款"}`});
 }
 
@@ -403,7 +432,7 @@ $("importFile").addEventListener("change",e=>{
   f.text().then(t=>{
     const data=JSON.parse(t);
     if(!data||!Array.isArray(data.cards)) throw new Error("格式不正確");
-    state={cards:data.cards,lastNotified:data.lastNotified||{}};
+    state={cards:data.cards,lastNotified:data.lastNotified||{},syncCode:state.syncCode||"",updatedAt:Date.now()};
     save(state); refresh(); alert("匯入完成");
   }).catch(()=>alert("匯入失敗，檔案格式不正確"));
 });
@@ -413,13 +442,133 @@ function download(blob,name){
   setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 
+
+/* ---------- 多裝置同步（Supabase，代碼存取） ---------- */
+const SUPABASE_URL = "https://kiaifddcqurwzulkibdl.supabase.co";
+const SUPABASE_KEY = "sb_publishable_c-UkIYf7w7JwK6FXpDz-ag_EkyTym7_";
+let pushTimer=null;
+function syncHeaders(){
+  return {apikey:SUPABASE_KEY, Authorization:`Bearer ${SUPABASE_KEY}`, "Content-Type":"application/json"};
+}
+async function rpc(name, body){
+  const res=await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`,{method:"POST",headers:syncHeaders(),body:JSON.stringify(body)});
+  if(!res.ok) throw new Error("sync failed "+res.status);
+  const text=await res.text();
+  return text?JSON.parse(text):null;
+}
+function setSyncStatus(msg){ $("syncStatus").textContent=msg; }
+function renderSync(){
+  const on=Boolean(state.syncCode);
+  $("syncOff").style.display=on?"none":"block";
+  $("syncOn").style.display=on?"block":"none";
+  if(on){
+    $("syncCodeText").textContent=state.syncCode;
+    setSyncStatus("多裝置同步已開啟，修改會自動上傳。");
+  }else{
+    setSyncStatus("目前為本機模式，資料只存在這台裝置。");
+  }
+}
+function schedulePush(){
+  if(!state.syncCode) return;
+  clearTimeout(pushTimer);
+  pushTimer=setTimeout(()=>pushSync().catch(()=>setSyncStatus("同步上傳失敗，已先存在本機，稍後會再試。")),800);
+}
+async function pushSync(){
+  if(!state.syncCode) return;
+  await rpc("upsert_card_profile",{
+    p_code:state.syncCode,
+    p_data:{cards:state.cards},
+    p_updated_at:new Date(state.updatedAt||Date.now()).toISOString()
+  });
+  setSyncStatus("多裝置同步已開啟，最後上傳 "+new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"}));
+}
+async function pullSync(silent){
+  if(!state.syncCode) return false;
+  const rows=await rpc("get_card_profile",{p_code:state.syncCode});
+  if(!rows||!rows.length) return false;
+  const remoteAt=new Date(rows[0].updated_at).getTime();
+  if(remoteAt>(state.updatedAt||0)){
+    state.cards=rows[0].data.cards||[];
+    state.updatedAt=remoteAt;
+    save(state,{touch:false});
+    refresh();
+    if(!silent) setSyncStatus("已下載其他裝置的最新資料。");
+    return true;
+  }
+  return false;
+}
+function genSyncCode(){
+  const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const arr=new Uint32Array(16); crypto.getRandomValues(arr);
+  return [...arr].map(n=>chars[n%chars.length]).join("");
+}
+$("createSyncBtn").addEventListener("click",async()=>{
+  state.syncCode=genSyncCode();
+  state.updatedAt=Date.now();
+  save(state,{touch:false});
+  renderSync();
+  try{ await pushSync(); alert("同步已開啟。請到其他裝置輸入代碼 "+state.syncCode+"，或複製同步連結開啟。"); }
+  catch(e){ setSyncStatus("上傳失敗，請檢查網路後按「立即同步」再試。"); }
+});
+$("joinSyncBtn").addEventListener("click",async()=>{
+  const code=$("joinCode").value.trim().toUpperCase();
+  if(code.length<12){ alert("同步代碼至少 12 碼，請確認輸入正確"); return; }
+  await joinSync(code);
+});
+async function joinSync(code){
+  try{
+    const rows=await rpc("get_card_profile",{p_code:code});
+    if(rows&&rows.length){
+      if(!confirm("找到雲端資料，加入後會以雲端卡片清單取代這台裝置目前的清單，確定嗎？")) return;
+      state.syncCode=code;
+      state.cards=rows[0].data.cards||[];
+      state.updatedAt=new Date(rows[0].updated_at).getTime();
+      save(state,{touch:false});
+    }else{
+      if(!confirm("雲端還沒有這組代碼的資料，要把這台裝置的卡片清單上傳到這組代碼嗎？")) return;
+      state.syncCode=code;
+      state.updatedAt=Date.now();
+      save(state,{touch:false});
+      await pushSync();
+    }
+    renderSync(); refresh();
+    alert("已加入同步，之後修改會自動同步到其他裝置。");
+  }catch(e){ alert("加入同步失敗，請檢查代碼與網路後再試。"); }
+}
+$("copySyncLinkBtn").addEventListener("click",async()=>{
+  const url=location.origin+location.pathname+"?sync="+state.syncCode;
+  try{ await navigator.clipboard.writeText(url); alert("同步連結已複製，在其他裝置開啟即可加入。請勿公開分享此連結。"); }
+  catch(e){ prompt("複製這個同步連結：",url); }
+});
+$("syncNowBtn").addEventListener("click",async()=>{
+  try{
+    const pulled=await pullSync(false);
+    if(!pulled) await pushSync();
+    refresh();
+  }catch(e){ setSyncStatus("同步失敗，請檢查網路後再試。"); }
+});
+$("stopSyncBtn").addEventListener("click",()=>{
+  if(!confirm("停止同步只會清除這台裝置的同步代碼，雲端資料不會刪除。確定嗎？")) return;
+  state.syncCode=""; save(state,{touch:false}); renderSync();
+});
+setInterval(()=>{ if(!document.hidden) pullSync(true).catch(()=>{}); },15000);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) pullSync(true).catch(()=>{}); });
+
 /* ---------- 初始化 ---------- */
 $("scenario").innerHTML=SCENARIOS.map(s=>`<option>${esc(s)}</option>`).join("");
 $("scenario").addEventListener("change",renderRanking);
 $("amount").addEventListener("input",renderRanking);
-function refresh(){ renderBanners(); renderCards(); renderRanking(); renderNotifyState(); }
+function refresh(){ renderBanners(); renderCards(); renderRanking(); renderNotifyState(); renderSync(); }
 fillBanks();
 refresh();
+(function initSync(){
+  const code=new URLSearchParams(location.search).get("sync");
+  if(code && code.toUpperCase()!==state.syncCode){
+    joinSync(code.toUpperCase());
+  }else if(state.syncCode){
+    pullSync(true).catch(()=>setSyncStatus("同步下載失敗，目前顯示本機資料。"));
+  }
+})();
 </script>
 </body>
 </html>
