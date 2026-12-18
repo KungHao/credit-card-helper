@@ -47,6 +47,7 @@
   .kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:15px;margin:10px 0}
   .kv dt{color:var(--muted)} .kv dd{margin:0}
   a{color:var(--accent)}
+  textarea{resize:vertical}
   .check{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;color:var(--ink)}
   .check input{width:18px;height:18px}
   footer{max-width:980px;margin:0 auto;padding:0 16px 40px;color:var(--muted);font-size:13px;line-height:1.7}
@@ -246,6 +247,22 @@ let state = load();
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function catalogCard(bank,name){ return (CATALOG[bank]||[]).find(c=>c.name===name) || null; }
+function effectiveInfo(c){
+  if(c.customBenefits && (c.customBenefits.best?.length || Object.keys(c.customBenefits.scores||{}).length)){
+    return {...catalogCard(c.bank,c.name), ...c.customBenefits, custom:true};
+  }
+  return catalogCard(c.bank,c.name);
+}
+function searchLinks(c){
+  const q=encodeURIComponent(`${c.bank} ${c.name} 回饋 優惠`);
+  const q2=encodeURIComponent(`${c.name} 權益 回饋上限 登錄`);
+  return [
+    ["Google 搜尋優惠",`https://www.google.com/search?q=${q}`],
+    ["搜尋回饋上限/登錄條件",`https://www.google.com/search?q=${q2}`],
+    ["卡優新聞網",`https://www.google.com/search?q=${encodeURIComponent("site:cardu.com.tw "+c.name)}`],
+    ["Money101",`https://www.google.com/search?q=${encodeURIComponent("site:money101.com.tw "+c.name)}`]
+  ];
+}
 function nextDue(payDay, from=new Date()){
   const y=from.getFullYear(), m=from.getMonth();
   const clamp=(yy,mm)=>Math.min(payDay, new Date(yy,mm+1,0).getDate());
@@ -291,7 +308,7 @@ function renderRanking(){
   const sc=$("scenario").value;
   const amt=parseFloat($("amount").value)||0;
   const rows=state.cards.map(c=>{
-    const info=catalogCard(c.bank,c.name);
+    const info=effectiveInfo(c);
     const s=info&&info.scores?info.scores[sc]:null;
     return {c, rate:s?s[0]:null, note:s?s[1]:"此情境無整理資料"};
   }).sort((a,b)=>(b.rate??-1)-(a.rate??-1));
@@ -311,7 +328,7 @@ function renderCards(){
   $("emptyHint").style.display=state.cards.length?"none":"block";
   box.innerHTML=state.cards.map(c=>{
     const {date,days}=nextDue(c.payDay);
-    const info=catalogCard(c.bank,c.name);
+    const info=effectiveInfo(c);
     const tags=(info&&info.best?info.best.slice(0,1):[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("");
     return `<div class="cc" data-id="${c.id}">
       <div class="bank">${esc(c.bank)}</div>
@@ -325,9 +342,8 @@ function renderCards(){
 function showDetail(id){
   selectedId=id;
   const c=state.cards.find(x=>x.id===id); if(!c) return;
-  const info=catalogCard(c.bank,c.name);
+  const info=effectiveInfo(c);
   const {date,days}=nextDue(c.payDay);
-  const searchUrl="https://www.google.com/search?q="+encodeURIComponent(`${c.bank} ${c.name} 回饋 優惠 2026`);
   const benefitHtml = info&&info.best ? `
     <h3>最佳用法</h3><ul>${info.best.map(b=>`<li>${esc(b)}</li>`).join("")}</ul>
     <dl class="kv">
@@ -336,12 +352,19 @@ function showDetail(id){
       <dt>條件</dt><dd>${esc(info.cond||"—")}</dd>
       <dt>活動期限</dt><dd>${esc(info.expiry||"—")}</dd>
     </dl>`
-    : `<p class="muted">這張卡的優惠尚未整理進目錄，可先查詢最新權益：<a href="${searchUrl}" target="_blank" rel="noopener">${esc(c.bank)} ${esc(c.name)} 回饋查詢</a></p>`;
+    : `<p class="muted">這張卡的優惠尚未整理。按「搜尋優惠」查最新權益，查到後按「補上優惠」填入回饋率，就會參與推薦排名並同步到其他裝置。</p>`;
   $("detail").style.display="block";
   $("detail").innerHTML=`
     <h2>${esc(c.bank)} ${esc(c.name)}</h2>
     <p class="muted">每月 ${c.payDay} 號繳款截止，下一次 ${fmtDate(date)}（${days===0?"今天":days+" 天後"}），提前 ${c.remindDays} 天提醒${c.autopay?"，已設定自動扣繳":""}。</p>
     ${benefitHtml}
+    ${info&&info.custom?'<p class="muted">（優惠為手動填入的自訂資料）</p>':""}
+    <div class="btns">
+      <button class="secondary" id="searchBenefitBtn">🔍 搜尋優惠</button>
+      <button class="secondary" id="editBenefitBtn">✏️ ${info&&info.best?"編輯優惠":"補上優惠"}</button>
+    </div>
+    <div id="searchLinks" style="display:none"></div>
+    <div id="benefitForm" style="display:none"></div>
     <div class="row">
       <div><label>修改繳款截止日（幾號）</label><input type="number" id="editPayDay" min="1" max="31" value="${c.payDay}"></div>
       <div><label>提前提醒天數</label>
@@ -365,6 +388,65 @@ function showDetail(id){
     $("detail").style.display="none"; refresh();
   };
   $("closeDetail").onclick=()=>{$("detail").style.display="none";};
+  $("searchBenefitBtn").onclick=()=>{
+    const box=$("searchLinks");
+    box.style.display="block";
+    box.innerHTML=`<p class="muted">點開查詢，確認回饋率、上限與登錄條件後，再按「補上優惠」填入：</p>
+      <div class="btns">${searchLinks(c).map(([t,u])=>`<a href="${u}" target="_blank" rel="noopener"><button class="secondary" type="button">${esc(t)}</button></a>`).join("")}</div>`;
+  };
+  $("editBenefitBtn").onclick=()=>renderBenefitForm(c, info);
+}
+
+
+function renderBenefitForm(c, info){
+  const box=$("benefitForm");
+  box.style.display="block";
+  const best=(info&&info.best?info.best:[]).join("\n");
+  box.innerHTML=`
+    <h3>補上／編輯優惠</h3>
+    <label>最佳用法（一行一項）</label>
+    <textarea id="bfBest" rows="3" placeholder="例：LINE Pay 2%（上限 300 點/月）">${esc(best)}</textarea>
+    <label>各情境回饋率 %（沒填的情境不參與排名）</label>
+    <div class="row" style="flex-wrap:wrap">
+      ${SCENARIOS.map(sc=>`<div style="min-width:30%"><label>${esc(sc)}</label>
+        <input type="number" step="0.01" min="0" id="bfRate_${esc(sc)}" value="${info&&info.scores&&info.scores[sc]?info.scores[sc][0]:""}"></div>`).join("")}
+    </div>
+    <div class="row">
+      <div><label>適用通路</label><input type="text" id="bfChannels" value="${esc(info&&info.channels||"")}"></div>
+      <div><label>回饋上限</label><input type="text" id="bfCap" value="${esc(info&&info.cap||"")}"></div>
+    </div>
+    <div class="row">
+      <div><label>條件（登錄/門檻等）</label><input type="text" id="bfCond" value="${esc(info&&info.cond||"")}"></div>
+      <div><label>活動期限</label><input type="text" id="bfExpiry" value="${esc(info&&info.expiry||"")}" placeholder="例：2026-12-31"></div>
+    </div>
+    <div class="btns">
+      <button id="bfSave">儲存優惠</button>
+      ${c.customBenefits?'<button class="danger" id="bfClear">清除自訂優惠</button>':""}
+      <button class="secondary" id="bfCancel">取消</button>
+    </div>`;
+  box.scrollIntoView({behavior:"smooth",block:"nearest"});
+  $("bfSave").onclick=()=>{
+    const scores={};
+    SCENARIOS.forEach(sc=>{
+      const v=parseFloat(document.getElementById("bfRate_"+sc).value);
+      if(!isNaN(v)) scores[sc]=[v,`自訂 ${v}%`];
+    });
+    c.customBenefits={
+      best:$("bfBest").value.split("\n").map(x=>x.trim()).filter(Boolean),
+      scores,
+      channels:$("bfChannels").value.trim(),
+      cap:$("bfCap").value.trim(),
+      cond:$("bfCond").value.trim(),
+      expiry:$("bfExpiry").value.trim()
+    };
+    save(state); refresh(); showDetail(c.id);
+  };
+  const clearBtn=$("bfClear");
+  if(clearBtn) clearBtn.onclick=()=>{
+    delete c.customBenefits;
+    save(state); refresh(); showDetail(c.id);
+  };
+  $("bfCancel").onclick=()=>{ box.style.display="none"; };
 }
 
 /* ---------- 新增卡片（下拉選單） ---------- */
@@ -391,10 +473,11 @@ $("addBtn").addEventListener("click",()=>{
   if(!name){ alert("請選擇或輸入卡名"); return; }
   if(!payDay||payDay<1||payDay>31){ alert("請輸入每月繳款截止日（1–31）"); return; }
   if(state.cards.some(c=>c.bank===bank&&c.name===name)){ alert("這張卡已經在清單裡了"); return; }
-  state.cards.push({id:uid(),bank,name,payDay,remindDays:parseInt($("remindDays").value),autopay:$("autopay").checked});
+  const newCard={id:uid(),bank,name,payDay,remindDays:parseInt($("remindDays").value),autopay:$("autopay").checked};
+  state.cards.push(newCard);
   save(state); refresh();
   $("customName").value=""; $("payDay").value="";
-  alert(`已新增 ${bank} ${name}`);
+  showDetail(newCard.id);
 });
 
 /* ---------- 通知 / ICS / 備份 ---------- */
